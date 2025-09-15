@@ -1,0 +1,112 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>Henrygd NCAA WDC</title>
+  <script src="https://cdn.jsdelivr.net/npm/tableauwdc-2.3.0.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 24px; }
+    label { display:block; margin-bottom:8px; }
+    input, button { font-size: 14px; padding:8px; margin-right:8px; }
+  </style>
+</head>
+<body>
+  <h2>Henrygd NCAA WDC — Scores (Men D1)</h2>
+  <p>Select a date and click <strong>Get Data</strong>.</p>
+
+  <label>
+    Game date:
+    <input id="gameDate" type="date" />
+  </label>
+  <button id="getBtn">Get Data</button>
+  <div id="status" style="margin-top:12px;color:#666"></div>
+
+  <script>
+    // default date to today (YYYY-MM-DD)
+    (function setDefaultDate(){
+      const d = new Date();
+      const mm = String(d.getMonth()+1).padStart(2,'0');
+      const dd = String(d.getDate()).padStart(2,'0');
+      const yyyy = d.getFullYear();
+      document.getElementById('gameDate').value = `${yyyy}-${mm}-${dd}`;
+    })();
+
+    const myConnector = tableau.makeConnector();
+
+    myConnector.getSchema = function(schemaCallback) {
+      const cols = [
+        { id: "game_id",    alias:"Game ID",    dataType: tableau.dataTypeEnum.string },
+        { id: "home_team",  alias:"Home Team",  dataType: tableau.dataTypeEnum.string },
+        { id: "away_team",  alias:"Away Team",  dataType: tableau.dataTypeEnum.string },
+        { id: "home_score", alias:"Home Score", dataType: tableau.dataTypeEnum.int },
+        { id: "away_score", alias:"Away Score", dataType: tableau.dataTypeEnum.int },
+        { id: "status",     alias:"Status",     dataType: tableau.dataTypeEnum.string },
+        { id: "start_time", alias:"Start Time", dataType: tableau.dataTypeEnum.datetime }
+      ];
+      const tableSchema = { id: "ncaa_scores", alias: "NCAA Scores (henrygd)", columns: cols };
+      schemaCallback([tableSchema]);
+    };
+
+    myConnector.getData = function(table, doneCallback) {
+      const connData = tableau.connectionData || "{}";
+      let parsed = {};
+      try { parsed = JSON.parse(connData); } catch(e) {}
+      const date = parsed.date || document.getElementById('gameDate').value;
+      if (!date) {
+        tableau.log("No date provided");
+        table.appendRows([]);
+        doneCallback();
+        return;
+      }
+
+      // date expected yyyy-mm-dd -> split
+      const [year, month, day] = date.split("-");
+      const url = `https://ncaa-api.henrygd.me/scoreboard/basketball-men/d1/${year}/${month}/${day}`;
+
+      document.getElementById('status').textContent = "Fetching: " + url;
+
+      fetch(url)
+        .then(response => {
+          if (!response.ok) throw new Error("Network response not ok: " + response.status);
+          return response.json();
+        })
+        .then(data => {
+          const rows = [];
+          const games = data.games || [];
+          games.forEach(g => {
+            rows.push({
+              game_id: String(g.id || ""),
+              home_team: g.home && g.home.name ? g.home.name : "",
+              away_team: g.away && g.away.name ? g.away.name : "",
+              home_score: parseInt((g.home && g.home.score) || 0),
+              away_score: parseInt((g.away && g.away.score) || 0),
+              status: (g.status && g.status.type) ? g.status.type : "",
+              start_time: g.startDate ? new Date(g.startDate).toISOString() : null
+            });
+          });
+
+          table.appendRows(rows);
+          document.getElementById('status').textContent = `Loaded ${rows.length} rows`;
+          doneCallback();
+        })
+        .catch(err => {
+          const msg = "Fetch error: " + (err.message || err);
+          document.getElementById('status').textContent = msg;
+          tableau.log(msg);
+          table.appendRows([]);
+          doneCallback();
+        });
+    };
+
+    tableau.registerConnector(myConnector);
+
+    // UI: when user presses button, store selected date in tableau.connectionData, then submit
+    document.getElementById('getBtn').addEventListener('click', function() {
+      const date = document.getElementById('gameDate').value;
+      tableau.connectionData = JSON.stringify({ date: date });
+      tableau.connectionName = 'Henrygd NCAA Scores - ' + date;
+      tableau.submit(); // signal Tableau to run getSchema/getData
+    });
+  </script>
+</body>
+</html>
